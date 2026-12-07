@@ -82,7 +82,7 @@ export default function TutorialGuide({ onComplete }: TutorialGuideProps) {
     const step = tutorialSteps[currentStep]
     const target = step.target ? document.querySelector(step.target) : null
     if (target && target.getClientRects().length) {
-      target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
+      target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" })
     }
 
     const position = () => {
