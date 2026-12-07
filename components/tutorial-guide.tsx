@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { X, HelpCircle, ArrowRight, ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
@@ -37,13 +37,13 @@ const tutorialSteps = [
   {
     title: "Predicciones de partidos",
     description: "En esta pestaña puedes ver las probabilidades de los partidos pendientes calculadas con el modelo de Pronósticos.",
-    target: "[data-value='predictions_ai']",
+    target: "[role='tab'][id$='-trigger-predictions_ai']",
     position: "bottom",
   },
   {
     title: "Opciones de los equipos",
     description: "Aquí puedes consultar sus opciones de ascenso, playoff y permanencia con el mismo modelo que en Pronósticos.",
-    target: "[data-value='team_objectives']",
+    target: "[role='tab'][id$='-trigger-team_objectives']",
     position: "bottom",
   },
   {
@@ -62,6 +62,7 @@ interface TutorialGuideProps {
 export default function TutorialGuide({ onComplete }: TutorialGuideProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [currentStep, setCurrentStep] = useState(0)
+  const tooltipRef = useRef<HTMLDivElement>(null)
   const [highlightStyle, setHighlightStyle] = useState({})
   const [tooltipStyle, setTooltipStyle] = useState({})
 
@@ -74,78 +75,68 @@ export default function TutorialGuide({ onComplete }: TutorialGuideProps) {
     }
   }
 
-  // Posicionar el tooltip y el resaltado
+  // Measure the actual card and keep every step inside the viewport.
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen || currentStep === 0) return
 
     const step = tutorialSteps[currentStep]
+    const target = step.target ? document.querySelector(step.target) : null
+    if (target && target.getClientRects().length) {
+      target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
+    }
 
-    if (!step.target) {
-      // Si no hay target, centrar en la pantalla
+    const position = () => {
+      const card = tooltipRef.current
+      if (!card) return
+      const margin = 16
+      const gap = 12
+      const width = window.innerWidth
+      const height = window.innerHeight
+      const box = card.getBoundingClientRect()
+      const rect = target?.getClientRects().length ? target.getBoundingClientRect() : null
+      // Missing targets (including inactive tab panels) get a centered card.
+      let left = (width - box.width) / 2
+      let top = (height - box.height) / 2
       setHighlightStyle({})
+      if (rect && rect.bottom > 0 && rect.top < height) {
+        setHighlightStyle({
+          position: "fixed", top: Math.max(0, rect.top), left: Math.max(0, rect.left),
+          width: Math.min(rect.right, width) - Math.max(0, rect.left),
+          height: Math.min(rect.bottom, height) - Math.max(0, rect.top),
+        })
+        left = rect.left + (rect.width - box.width) / 2
+        top = rect.bottom + gap
+        if (step.position === "right") {
+          left = rect.right + gap
+          top = rect.top + (rect.height - box.height) / 2
+          if (left + box.width > width - margin) left = rect.left - box.width - gap
+        } else if (step.position === "left") {
+          left = rect.left - box.width - gap
+          top = rect.top + (rect.height - box.height) / 2
+          if (left < margin) left = rect.right + gap
+        } else if (top + box.height > height - margin) {
+          top = rect.top - box.height - gap
+        }
+      }
       setTooltipStyle({
         position: "fixed",
-        top: "50%",
-        left: "50%",
-        transform: "translate(-50%, -50%)",
+        left: Math.max(margin, Math.min(left, width - box.width - margin)),
+        top: Math.max(margin, Math.min(top, height - box.height - margin)),
       })
-      return
     }
 
-    // Encontrar el elemento objetivo
-    const targetElement = document.querySelector(step.target)
-    if (!targetElement) return
-
-    // Obtener la posición del elemento
-    const rect = targetElement.getBoundingClientRect()
-
-    // Establecer el estilo del resaltado
-    setHighlightStyle({
-      position: "fixed",
-      top: `${rect.top}px`,
-      left: `${rect.left}px`,
-      width: `${rect.width}px`,
-      height: `${rect.height}px`,
-    })
-
-    // Posicionar el tooltip según la posición especificada
-    let tooltipTop, tooltipLeft
-
-    switch (step.position) {
-      case "top":
-        tooltipTop = rect.top - 10
-        tooltipLeft = rect.left + rect.width / 2
-        break
-      case "bottom":
-        tooltipTop = rect.bottom + 10
-        tooltipLeft = rect.left + rect.width / 2
-        break
-      case "left":
-        tooltipTop = rect.top + rect.height / 2
-        tooltipLeft = rect.left - 10
-        break
-      case "right":
-        tooltipTop = rect.top + rect.height / 2
-        tooltipLeft = rect.right + 10
-        break
-      default:
-        tooltipTop = rect.top + rect.height / 2
-        tooltipLeft = rect.left + rect.width / 2
+    position()
+    const frame = requestAnimationFrame(position)
+    window.addEventListener("resize", position)
+    window.addEventListener("scroll", position, true)
+    const observer = new ResizeObserver(position)
+    if (tooltipRef.current) observer.observe(tooltipRef.current)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener("resize", position)
+      window.removeEventListener("scroll", position, true)
+      observer.disconnect()
     }
-
-    setTooltipStyle({
-      position: "fixed",
-      top: `${tooltipTop}px`,
-      left: `${tooltipLeft}px`,
-      transform:
-        step.position === "left"
-          ? "translate(-100%, -50%)"
-          : step.position === "right"
-            ? "translate(0, -50%)"
-            : step.position === "top"
-              ? "translate(-50%, -100%)"
-              : "translate(-50%, 0)",
-    })
   }, [currentStep, isOpen])
 
   // Manejar el avance al siguiente paso
@@ -179,7 +170,7 @@ export default function TutorialGuide({ onComplete }: TutorialGuideProps) {
   // Completar el tutorial
   const completeTutorial = (finished = false) => {
     setIsOpen(false)
-    localStorage.setItem("hasSeenTutorial", "true")
+    try { localStorage.setItem("hasSeenTutorial", "true") } catch { /* Storage may be disabled. */ }
 
     if (finished) {
       sendGAEvent("tutorial_completed", { steps_viewed: currentStep + 1 })
@@ -214,7 +205,7 @@ export default function TutorialGuide({ onComplete }: TutorialGuideProps) {
       </Button>
 
       {/* Overlay del tutorial */}
-      {isOpen && (
+      {isOpen && currentStep > 0 && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center">
           {/* Resaltado del elemento */}
           {tutorialSteps[currentStep].target && (
@@ -223,8 +214,12 @@ export default function TutorialGuide({ onComplete }: TutorialGuideProps) {
 
           {/* Tooltip con la información del paso */}
           <div
+            ref={tooltipRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={tutorialSteps[currentStep].title}
             className={cn(
-              "bg-card border rounded-lg shadow-lg p-4 max-w-md z-[70]",
+              "bg-card border rounded-lg shadow-lg p-4 w-[calc(100vw-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto z-[70]",
               tutorialSteps[currentStep].target ? "absolute" : "relative",
             )}
             style={tutorialSteps[currentStep].target ? tooltipStyle : {}}
@@ -244,7 +239,7 @@ export default function TutorialGuide({ onComplete }: TutorialGuideProps) {
 
             <p className="text-muted-foreground mb-4">{tutorialSteps[currentStep].description}</p>
 
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap gap-3 justify-between items-center">
               <div>
                 <span className="text-sm text-muted-foreground">
                   Paso {currentStep + 1} de {tutorialSteps.length}
